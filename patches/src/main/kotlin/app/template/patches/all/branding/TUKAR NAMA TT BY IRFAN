@@ -1,0 +1,40 @@
+package app.template.patches.all.branding
+
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.resourcePatch
+import app.morphe.patcher.patch.stringOption
+import org.w3c.dom.Element
+
+@Suppress("unused")
+val tukarNamaSahajaPatch = resourcePatch(
+    name = "Tukar nama sahaja",
+    description = "Menukar nama apl sahaja.",
+    default = false
+) {
+    val appName = stringOption(
+        key = "appName",
+        title = "Nama apl baharu"
+    )
+
+    execute {
+        val newName = appName.value?.trim().orEmpty()
+        if (newName.isEmpty()) throw PatchException("Isi nama baharu dahulu.")
+
+        document("AndroidManifest.xml").use { document ->
+            listOf("application", "activity", "activity-alias").forEach { tag ->
+                val nodes = document.getElementsByTagName(tag)
+                for (i in 0 until nodes.length) {
+                    val item = nodes.item(i) as Element
+                    val categories = item.getElementsByTagName("category")
+                    val isLauncher = (0 until categories.length).any {
+                        (categories.item(it) as Element).getAttribute("android:name") ==
+                            "android.intent.category.LAUNCHER"
+                    }
+                    if (tag == "application" || isLauncher) {
+                        item.setAttribute("android:label", newName)
+                    }
+                }
+            }
+        }
+    }
+}
