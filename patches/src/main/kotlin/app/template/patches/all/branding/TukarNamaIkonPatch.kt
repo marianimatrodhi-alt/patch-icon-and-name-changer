@@ -7,6 +7,7 @@ import org.w3c.dom.Element
 import java.io.File
 
 private const val ICON_NAME = "custom_app_icon"
+private val IMAGE_TYPES = listOf("png", "jpg", "jpeg")
 
 @Suppress("unused")
 val tukarNamaIkonPatch = resourcePatch(
@@ -14,7 +15,6 @@ val tukarNamaIkonPatch = resourcePatch(
     description = "Menukar nama apl dan ikon apl.",
     default = false
 ) {
-    // Tiada compatibleWith(), jadi patch ini boleh digunakan pada mana-mana apl.
     val appName = stringOption(
         key = "appName",
         title = "Nama apl baharu",
@@ -23,10 +23,8 @@ val tukarNamaIkonPatch = resourcePatch(
 
     val iconPath = stringOption(
         key = "iconPath",
-        title = "Lokasi fail ikon (PNG)",
-        description = "Contoh: /storage/emulated/0/Download/ikon.png. " +
-            "Gunakan PNG segi empat sama, sekurang-kurangnya 512x512. " +
-            "Biarkan kosong jika tidak mahu tukar ikon."
+        title = "Gambar ikon atau folder",
+        description = "Pilih fail PNG/JPG, atau folder (gambar terbaru akan diguna)."
     )
 
     execute {
@@ -38,15 +36,26 @@ val tukarNamaIkonPatch = resourcePatch(
         }
 
         if (newIcon.isNotEmpty()) {
-            val source = File(newIcon)
-            if (!source.isFile || !source.canRead()) {
-                throw PatchException("Fail ikon tidak boleh dibaca: $newIcon")
-            }
-            if (!source.extension.equals("png", ignoreCase = true)) {
-                throw PatchException("Ikon mesti dalam format PNG.")
+            val chosen = File(newIcon)
+            val source = if (chosen.isDirectory) {
+                chosen.listFiles()
+                    ?.filter { it.isFile && it.extension.lowercase() in IMAGE_TYPES }
+                    ?.maxByOrNull { it.lastModified() }
+                    ?: throw PatchException("Tiada gambar PNG/JPG boleh dibaca dalam: $newIcon")
+            } else {
+                chosen
             }
 
-            val target = get("res/drawable-nodpi/$ICON_NAME.png")
+            if (!source.isFile || !source.canRead()) {
+                throw PatchException("Fail ikon tidak boleh dibaca: $source")
+            }
+            val type = source.extension.lowercase()
+            if (type !in IMAGE_TYPES) {
+                throw PatchException("Ikon mesti PNG atau JPG.")
+            }
+
+            val suffix = if (type == "png") "png" else "jpg"
+            val target = get("res/drawable-nodpi/$ICON_NAME.$suffix")
             target.parentFile?.mkdirs()
             source.copyTo(target, overwrite = true)
         }
@@ -54,7 +63,6 @@ val tukarNamaIkonPatch = resourcePatch(
         document("AndroidManifest.xml").use { document ->
             fun Element.applyBranding() {
                 if (newName.isNotEmpty()) {
-                    // Aksara @ dan ? di awal akan dianggap rujukan resource.
                     val safeName =
                         if (newName.startsWith("@") || newName.startsWith("?")) "\\$newName"
                         else newName
@@ -72,7 +80,6 @@ val tukarNamaIkonPatch = resourcePatch(
                 .item(0) as Element
             application.applyBranding()
 
-            // Skrin pelancar boleh ada nama dan ikon sendiri, jadi tukar juga.
             listOf("activity", "activity-alias").forEach { tag ->
                 val nodes = document.getElementsByTagName(tag)
                 for (i in 0 until nodes.length) {
